@@ -721,3 +721,71 @@ def resolve(provider: LLMProvider | None, role: str) -> LLMProvider:
     if provider is not None:
         return provider
     return get_provider(role)
+
+
+# ── Cut-off prose (ported from the other track, unchanged) ─────────────────
+# Marks analysis prose that ends on an unclosed quotation mark, so the page can
+# say the sentence was cut off instead of showing a silent mid-sentence end.
+
+_QUOTE_PAIRS = (
+    ("\u201e", "\u201d"),  # „ …”
+    ("\u201c", "\u201d"),  # “ …”
+    ("\u00ab", "\u00bb"),  # « … »
+)
+
+
+def unclosed_quote_closer(text: str) -> str | None:
+    """The closer still open at the end of `text`, if a ``„`` or ``«`` was not closed."""
+    stack: list[str] = []
+    for char in text:
+        opened = False
+        for opener, closer in _QUOTE_PAIRS:
+            if char == opener:
+                stack.append(closer)
+                opened = True
+                break
+        if opened:
+            continue
+        if stack and char == stack[-1]:
+            stack.pop()
+    if not stack:
+        return None
+    return stack[-1]
+
+
+def mark_cut_off_text(data: dict[str, Any]) -> dict[str, Any]:
+    """Flag prose that still ends on an unclosed ``„`` or ``«``.
+
+    The words that were lost are not invented. The field is kept, and
+    ``text_damaged`` / ``text_damage`` say the sentence was cut off so the
+    page can show that instead of a silent mid-sentence ending.
+    Bill quotes are not flagged: a quote may contain the mark on purpose.
+    """
+    damage: list[str] = []
+
+    def walk(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            damaged = False
+            for key, item in list(node.items()):
+                child = f"{path}.{key}" if path else key
+                if isinstance(item, str) and key != "quote" and not key.endswith("_quote"):
+                    if unclosed_quote_closer(item):
+                        damaged = True
+                        damage.append(child)
+                    continue
+                walk(item, child)
+            if damaged:
+                node["text_damaged"] = True
+            return
+        if isinstance(node, list):
+            for index, item in enumerate(node):
+                child = f"{path}[{index}]"
+                if isinstance(item, str) and unclosed_quote_closer(item):
+                    damage.append(child)
+                    continue
+                walk(item, child)
+
+    walk(data, "")
+    if damage:
+        data["text_damage"] = damage
+    return data

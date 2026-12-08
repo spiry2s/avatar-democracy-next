@@ -165,7 +165,7 @@ def test_section_boundary_beats_a_later_paragraph(monkeypatch):
     assert result.truncation["analyzed_chars"] == sec102
     assert result.truncation["original_chars"] == len(bill)
     assert result.sections[0]["grounded"] is False
-    assert result.plain_summary_grounding_reason == "quote_outside_analyzed_text"
+    assert result.plain_summary_grounding_reason == "outside_analyzed_part"
 
 
 def test_paragraph_boundary_when_there_is_no_nearby_heading(monkeypatch):
