@@ -222,9 +222,33 @@ function coolingPanel(b) {
 }
 
 function votingPanel(b) {
+  const shared = b.shared_voting === true;
+  const count = Number(b.avatar_vote_count || 0);
+  const others = `${count} Avatar${count === 1 ? ' has' : 's have'} voted so far`;
+  const window = shared && b.voting_remaining != null
+    ? (b.voting_remaining > 0 ? `Voting closes in ${fmtDuration(b.voting_remaining)}.` : 'Voting has closed — refresh to see the result.')
+    : '';
+  const closeError = b.close_error ? `<p class="blocked-reason">⚠ ${escHtml(b.close_error)}</p>` : '';
+  if (b.my_vote_cast) {
+    const mine = (b.vote && b.vote.section_votes) || [];
+    const tally = { yes: 0, no: 0, abstain: 0 };
+    mine.forEach(v => { const p = String(v.position || 'abstain'); tally[p in tally ? p : 'abstain'] += 1; });
+    return `<div class="result-card"><div class="result-card-header"><h3>Voting open</h3></div>
+    <div class="result-card-body">
+      <p><strong>✓ Your Avatar has voted:</strong> ${tally.yes} yes, ${tally.no} no, ${tally.abstain} abstain.</p>
+      <p class="countdown">${escHtml(others)}. ${escHtml(window)}</p>
+      <p class="muted">Every invited tester's Avatar can vote while the bill is open. Individual votes stay private; when voting closes, all Avatar votes and the synthetic population are tallied together.</p>
+      ${closeError}
+      <button class="btn-secondary" id="refresh-detail-btn">Refresh</button>
+    </div></div>`;
+  }
+  const intro = shared
+    ? `Every invited tester's Avatar can vote once while the bill is open. ${escHtml(others)}. ${escHtml(window)}`
+    : 'The cooling-off period is over. Your Avatar will read the frozen bill and vote on each section.';
   return `<div class="result-card"><div class="result-card-header"><h3>Voting open</h3></div>
     <div class="result-card-body">
-      <p>The cooling-off period is over. Your Avatar will read the frozen bill and vote on each section.</p>
+      <p>${intro}</p>
+      ${closeError}
       <div class="status hidden" id="vote-status" style="margin:14px 0">
         <div class="status-spinner"></div>
         <div class="status-text"><div class="status-primary">Your Avatar is voting…</div>

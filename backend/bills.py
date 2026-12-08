@@ -59,10 +59,17 @@ class Bill:
     cooling_off_until: float | None = None
     frozen_version: int | None = None
     analysis: dict[str, Any] | None = None
-    vote: dict[str, Any] | None = None
     result: dict[str, Any] | None = None
     emergency: bool = False
     conflicts: list[dict[str, Any]] = field(default_factory=list)
+    # One Avatar vote per citizen (invite id, or "local"), issue #21. Private:
+    # public_dict shows a citizen only their own vote and the count.
+    avatar_votes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    voting_closes_at: float | None = None
+    # Axis tags computed once at freeze, so closing the vote needs no model call.
+    section_tags: dict[str, Any] | None = None
+    # Why a due vote could not be closed yet (shown to testers; retried on read).
+    close_error: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d = {
@@ -81,10 +88,13 @@ class Bill:
             "cooling_off_until": self.cooling_off_until,
             "frozen_version": self.frozen_version,
             "analysis": self.analysis,
-            "vote": self.vote,
             "result": self.result,
             "emergency": self.emergency,
             "conflicts": self.conflicts,
+            "avatar_votes": self.avatar_votes,
+            "voting_closes_at": self.voting_closes_at,
+            "section_tags": self.section_tags,
+            "close_error": self.close_error,
         }
         # Derived, convenient for the UI:
         d["total_endorsements"] = total_endorsements(self)
@@ -92,8 +102,30 @@ class Bill:
             d["cooling_off_remaining"] = max(0, int(self.cooling_off_until - time.time()))
         return d
 
+    def public_dict(self, citizen_id: str) -> dict[str, Any]:
+        """What the API shows one citizen: everything except other citizens' votes.
+
+        ``vote`` is this citizen's own Avatar vote (or None), so the bills page
+        can show its reasoning. Other votes are reduced to a count, because an
+        Avatar's reasoning can reveal that tester's private values.
+        """
+        d = self.to_dict()
+        votes = d.pop("avatar_votes", {}) or {}
+        d.pop("section_tags", None)
+        d["vote"] = votes.get(citizen_id)
+        d["my_vote_cast"] = citizen_id in votes
+        d["avatar_vote_count"] = len(votes)
+        if self.state == BillState.VOTING and self.voting_closes_at:
+            d["voting_remaining"] = max(0, int(self.voting_closes_at - time.time()))
+        return d
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Bill":
+        votes = data.get("avatar_votes")
+        if not isinstance(votes, dict):
+            # Bills saved before #21 kept one vote under "vote".
+            legacy = data.get("vote")
+            votes = {"local": legacy} if isinstance(legacy, dict) else {}
         return cls(
             id=data["id"],
             title=data["title"],
@@ -110,10 +142,13 @@ class Bill:
             cooling_off_until=data.get("cooling_off_until"),
             frozen_version=data.get("frozen_version"),
             analysis=data.get("analysis"),
-            vote=data.get("vote"),
             result=data.get("result"),
             emergency=data.get("emergency", False),
             conflicts=data.get("conflicts", []),
+            avatar_votes=votes,
+            voting_closes_at=data.get("voting_closes_at"),
+            section_tags=data.get("section_tags"),
+            close_error=data.get("close_error", ""),
         )
 
 
@@ -211,17 +246,35 @@ def freeze_if_threshold_met(bill: Bill) -> bool:
 
 
 def refresh_state(bill: Bill) -> bool:
-    """Lazy clock: promote cooling_off -> voting once the timer elapses.
-    Called on reads so no background scheduler is needed. Returns True if changed."""
+    """Lazy clock: promote cooling_off -> voting once the timer elapses, and
+    start the voting window. Called on reads so no background scheduler is
+    needed. Returns True if changed."""
+    now = time.time()
     if (
         bill.state == BillState.COOLING_OFF
         and bill.cooling_off_until is not None
-        and time.time() >= bill.cooling_off_until
+        and now >= bill.cooling_off_until
     ):
         bill.state = BillState.VOTING
-        bill.updated_at = time.time()
+        bill.voting_closes_at = now + config.VOTING_WINDOW_SECONDS
+        bill.updated_at = now
+        return True
+    if bill.state == BillState.VOTING and bill.voting_closes_at is None:
+        # Opened before voting windows existed.
+        bill.voting_closes_at = now + config.VOTING_WINDOW_SECONDS
+        bill.updated_at = now
         return True
     return False
+
+
+def voting_due(bill: Bill, now: float | None = None) -> bool:
+    """True once an open vote's window has ended and it should be tallied."""
+    moment = time.time() if now is None else now
+    return (
+        bill.state == BillState.VOTING
+        and bill.voting_closes_at is not None
+        and moment >= bill.voting_closes_at
+    )
 
 
 def frozen_text(bill: Bill) -> str:
