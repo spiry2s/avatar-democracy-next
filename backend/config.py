@@ -107,7 +107,7 @@ BILL_COOLING_OFF_SECONDS = _int_env("BILL_COOLING_OFF_SECONDS", 7 * 24 * 3600)
 # Shared voting window (issue #21). In invite mode every tester's Avatar may
 # vote while a bill is open; the bill closes and is tallied when this window
 # ends. Local (single-operator) mode closes on the operator's vote instead.
-VOTING_WINDOW_SECONDS = _int_env("VOTING_WINDOW_SECONDS", 24 * 3600)
+VOTING_WINDOW_SECONDS = _int_env("VOTING_WINDOW_SECONDS", 7 * 24 * 3600)
 
 # Window during which an endorsement can be revoked (white paper decision 13:
 # 24-hour revocation). After this it is locked in.

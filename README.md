@@ -240,7 +240,7 @@ Optional. Defaults live in `backend/config.py` and `backend/profile.py`. Copy `.
 | `CROSS_BILL_CONFLICT_CHECK` | `1` | `0` skips conflict checks on freeze |
 | `POPULATION_SIZE` | `200` | Synthetic chamber size |
 | `BILL_COOLING_OFF_SECONDS` | `604800` (7 days) | Wait between draft freeze and voting |
-| `VOTING_WINDOW_SECONDS` | `86400` (24 hours) | Invite mode: how long a bill stays open for every tester's Avatar to vote, counted from when voting opens. Local mode closes on the operator's vote instead |
+| `VOTING_WINDOW_SECONDS` | `604800` (7 days) | Invite mode: how long a bill stays open for every tester's Avatar to vote, counted from when voting opens. Local mode closes on the operator's vote instead |
 | `EMERGENCY_COOLING_OFF_SECONDS` | `3600` | Cooling-off for an emergency bill |
 | `DELEGATE_COOLING_OFF_SECONDS` | `604800` (7 days) | Wait before a new delegate is followed. Revocation is immediate |
 | `ENDORSE_THRESHOLD_ORDINARY` | `25` | Demo-scaled. The white paper sketches about 50,000 for a US-sized population |
