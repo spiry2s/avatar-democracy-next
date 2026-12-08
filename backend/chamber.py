@@ -49,24 +49,35 @@ def deterministic_vote(compass: dict[str, float], tag: dict[str, float], tau: fl
 
 def aggregate(
     analysis: dict[str, Any],
-    operator_vote: dict[str, Any] | None,
+    operator_votes: dict[str, Any] | list[dict[str, Any]] | None,
     population: list[dict[str, Any]],
     section_tags: dict[str, dict[str, float]],
     tau: float = CHAMBER_VOTE_TAU,
 ) -> list[dict[str, Any]]:
-    """Per-section vote counts across the operator + the synthetic population.
+    """Per-section vote counts across the real Avatars + the synthetic population.
 
+    ``operator_votes`` is one Avatar vote (local mode), a list of them (every
+    invited tester's Avatar, issue #21), or None. Each real Avatar counts once.
     Pure: takes pre-computed section_tags, returns tallies in compute_result shape.
     """
-    op_positions: dict[str, str] = {}
-    op_needs_review: dict[str, bool] = {}
-    if operator_vote:
-        for sv in operator_vote.get("section_votes", []):
+    if operator_votes is None:
+        votes: list[dict[str, Any]] = []
+    elif isinstance(operator_votes, dict):
+        votes = [operator_votes]
+    else:
+        votes = [v for v in operator_votes if isinstance(v, dict)]
+
+    ballots: list[tuple[dict[str, str], dict[str, bool]]] = []
+    for vote in votes:
+        positions: dict[str, str] = {}
+        needs_review: dict[str, bool] = {}
+        for sv in vote.get("section_votes", []):
             sid_key = str(sv.get("section_id"))
-            op_positions[sid_key] = sv.get("position", "abstain")
-            op_needs_review[sid_key] = bool(
+            positions[sid_key] = sv.get("position", "abstain")
+            needs_review[sid_key] = bool(
                 sv.get("needs_human_review") and sv.get("position") in ("yes", "no")
             )
+        ballots.append((positions, needs_review))
 
     tallies = []
     for section in analysis.get("sections", []):
@@ -78,13 +89,13 @@ def aggregate(
         counts = {"yes": 0, "no": 0, "abstain": 0, "needs_human_review": 0}
         by_archetype: dict[str, dict[str, int]] = {}  # aggregate blocs (privacy-safe; never per-citizen)
 
-        # operator's real Avatar (full-engine vote). A yes or no that still
-        # needs human review is not an automatic yes or no.
-        if operator_vote is not None:
-            if section_lookup(op_needs_review, sid, False):
+        # Real Avatars (full-engine votes). A yes or no that still needs human
+        # review is not an automatic yes or no.
+        for positions, needs_review in ballots:
+            if section_lookup(needs_review, sid, False):
                 counts["needs_human_review"] += 1
             else:
-                position = str(section_lookup(op_positions, sid, "abstain") or "").strip().lower()
+                position = str(section_lookup(positions, sid, "abstain") or "").strip().lower()
                 if position not in ("yes", "no", "abstain"):
                     position = "abstain"
                 counts[position] += 1

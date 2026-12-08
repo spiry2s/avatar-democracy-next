@@ -1388,15 +1388,83 @@ class SimulateRequest(BaseModel):
 
 
 def _persist_refresh(bill: bills_mod.Bill) -> bills_mod.Bill:
-    """Advance the lazy clock on read and persist if it changed state."""
-    if bills_mod.refresh_state(bill):
+    """Advance the lazy clock on read: open voting, and close it when due."""
+    changed = bills_mod.refresh_state(bill)
+    if bills_mod.voting_due(bill):
+        changed = _close_voting(bill) or changed
+    if changed:
         bills_mod.save_bill(bill)
     return bill
 
 
+def _bill_out(bill: bills_mod.Bill) -> dict:
+    """A bill as the current citizen may see it: their own vote, others counted."""
+    out = bill.public_dict(tenant.citizen_id())
+    # Invite mode: every tester's Avatar votes until the window ends.
+    # Local mode: the operator's vote closes the bill at once.
+    out["shared_voting"] = invites.invite_mode_enabled()
+    return out
+
+
+def _ensure_tags(bill: bills_mod.Bill) -> dict:
+    """The bill's axis tags, computed once and kept on the bill."""
+    if bill.section_tags is None:
+        bill.section_tags = chamber.tag_sections(bill.analysis)
+    return bill.section_tags
+
+
+def _close_voting(bill: bills_mod.Bill) -> bool:
+    """Tally every Avatar vote plus the synthetic population and close the bill.
+
+    Returns True when the bill changed (closed, or a close_error recorded).
+    A bill that cannot be tallied yet stays open with close_error set, and the
+    close is retried on the next read.
+    """
+    try:
+        if bill.analysis is None:
+            bill.analysis = comparison.analyze_for_api(bills_mod.frozen_text(bill))
+        tags = _ensure_tags(bill)
+    except Exception as exc:
+        reason = f"Voting closed, but the bill could not be tallied yet ({type(exc).__name__}). It will be retried."
+        changed = bill.close_error != reason
+        bill.close_error = reason
+        return changed
+    untagged = chamber.missing_tags(bill.analysis, tags)
+    if untagged:
+        # Without tags the population would abstain there and the Avatars alone
+        # would decide those sections. Do not record that result.
+        bill.section_tags = None
+        bill.close_error = (
+            "Voting closed, but section(s) " + ", ".join(untagged)
+            + " could not be tagged. The tally will be retried."
+        )
+        return True
+
+    pop = population.load_population()
+    votes = list(bill.avatar_votes.values())
+    tallies = chamber.aggregate(bill.analysis, votes, pop, tags)
+    bill.result = bills_mod.compute_result(tallies, config.SECTION_PASSAGE_RATIO)
+    bill.result["population_size"] = len(pop) + len(votes)
+    bill.result["avatar_votes"] = len(votes)
+    bill.result["section_tags"] = tags
+    bill.state = bills_mod.BillState.PASSED if bill.result["passed"] else bills_mod.BillState.FAILED
+    bill.close_error = ""
+
+    audit.log_event("bill_voted", {
+        "id": bill.id, "title": bill.title,
+        "avatar_votes": len(votes),
+        "population": bill.result["population_size"],
+        "sections_passed": bill.result["sections_passed"],
+        "sections_total": bill.result["sections_total"],
+    })
+    audit.log_event("bill_passed" if bill.result["passed"] else "bill_failed",
+                    {"id": bill.id, "title": bill.title})
+    return True
+
+
 @app.get("/api/bills")
 def list_bills() -> JSONResponse:
-    out = [_persist_refresh(b).to_dict() for b in bills_mod.list_bills()]
+    out = [_bill_out(_persist_refresh(b)) for b in bills_mod.list_bills()]
     return JSONResponse(content={"bills": out})
 
 
@@ -1406,7 +1474,7 @@ def get_bill(bill_id: str) -> JSONResponse:
     bill = bills_mod.load_bill(bill_id)
     if bill is None:
         raise HTTPException(status_code=404, detail="Bill not found")
-    return JSONResponse(content={"bill": _persist_refresh(bill).to_dict()})
+    return JSONResponse(content={"bill": _bill_out(_persist_refresh(bill))})
 
 
 @app.post("/api/bills")
@@ -1418,7 +1486,7 @@ def propose_bill(req: ProposeRequest) -> JSONResponse:
     audit.log_event("bill_proposed", {
         "id": bill.id, "title": bill.title, "scope": bill.scope, "emergency": bill.emergency,
     })
-    return JSONResponse(content={"bill": bill.to_dict()})
+    return JSONResponse(content={"bill": _bill_out(bill)})
 
 
 @app.post("/api/bills/{bill_id}/versions")
@@ -1432,7 +1500,7 @@ def add_bill_version(bill_id: str, req: VersionRequest) -> JSONResponse:
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     bills_mod.save_bill(bill)
-    return JSONResponse(content={"bill": bill.to_dict()})
+    return JSONResponse(content={"bill": _bill_out(bill)})
 
 
 @app.post("/api/bills/{bill_id}/open")
@@ -1447,7 +1515,7 @@ def open_bill(bill_id: str) -> JSONResponse:
         raise HTTPException(status_code=400, detail=str(e)) from e
     bills_mod.save_bill(bill)
     audit.log_event("bill_opened", {"id": bill.id, "title": bill.title})
-    return JSONResponse(content={"bill": bill.to_dict()})
+    return JSONResponse(content={"bill": _bill_out(bill)})
 
 
 def _freeze_and_analyze(bill: bills_mod.Bill) -> None:
@@ -1462,6 +1530,12 @@ def _freeze_and_analyze(bill: bills_mod.Bill) -> None:
             bill.analysis = comparison.analyze_for_api(bills_mod.frozen_text(bill))
         except Exception:
             bill.analysis = None  # analysis will be retried lazily at vote time
+        if bill.analysis:
+            # Tag once now, so closing the shared vote needs no model call.
+            try:
+                bill.section_tags = chamber.tag_sections(bill.analysis)
+            except Exception:
+                bill.section_tags = None  # retried at the first vote or at close
 
         # Cross-bill conflict: compare against already-passed bills.
         if config.CROSS_BILL_CONFLICT_CHECK and bill.analysis:
@@ -1492,7 +1566,7 @@ def endorse_bill(bill_id: str) -> JSONResponse:
     audit.log_event("bill_endorsed", {"id": bill.id, "total": bills_mod.total_endorsements(bill)})
     _freeze_and_analyze(bill)
     bills_mod.save_bill(bill)
-    payload = {"bill": bill.to_dict()}
+    payload = {"bill": _bill_out(bill)}
     llm.absorb_reported_usage(payload)
     return JSONResponse(content=payload)
 
@@ -1507,7 +1581,7 @@ def revoke_bill_endorsement(bill_id: str) -> JSONResponse:
         raise HTTPException(status_code=400, detail="No revocable endorsement (not endorsed, or the 24h window has passed).")
     bills_mod.save_bill(bill)
     audit.log_event("endorsement_revoked", {"id": bill.id})
-    return JSONResponse(content={"bill": bill.to_dict()})
+    return JSONResponse(content={"bill": _bill_out(bill)})
 
 
 @app.post("/api/bills/{bill_id}/simulate-endorsements")
@@ -1523,7 +1597,7 @@ def simulate_endorsements(bill_id: str, req: SimulateRequest) -> JSONResponse:
     bill.simulated_endorsements += max(0, req.count)
     _freeze_and_analyze(bill)
     bills_mod.save_bill(bill)
-    payload = {"bill": bill.to_dict()}
+    payload = {"bill": _bill_out(bill)}
     llm.absorb_reported_usage(payload)
     return JSONResponse(content=payload)
 
@@ -1531,12 +1605,26 @@ def simulate_endorsements(bill_id: str, req: SimulateRequest) -> JSONResponse:
 @app.post("/api/bills/{bill_id}/vote")
 @_bill_serialized
 def vote_on_bill(bill_id: str) -> JSONResponse:
+    """Cast this citizen's Avatar vote on a bill open for voting (issue #21).
+
+    Each citizen's Avatar votes once. In invite mode the bill stays open until
+    its voting window ends, then every Avatar vote plus the synthetic
+    population is tallied. In local mode the single operator's vote closes the
+    bill at once.
+    """
     bill = bills_mod.load_bill(bill_id)
     if bill is None:
         raise HTTPException(status_code=404, detail="Bill not found")
     _persist_refresh(bill)
     if bill.state != bills_mod.BillState.VOTING:
         raise HTTPException(status_code=400, detail=f"Bill is not open for voting (state: {bill.state}).")
+
+    citizen = tenant.citizen_id()
+    if citizen in bill.avatar_votes:
+        raise HTTPException(
+            status_code=400,
+            detail="Your Avatar has already voted on this bill. The result is tallied when voting closes.",
+        )
 
     profile = profile_mod.load_profile()
     if profile is None:
@@ -1545,14 +1633,9 @@ def vote_on_bill(bill_id: str) -> JSONResponse:
     try:
         if bill.analysis is None:
             bill.analysis = comparison.analyze_for_api(bills_mod.frozen_text(bill))
-        # The operator's own Avatar votes through the full engine (values + delegates).
+        # This citizen's own Avatar votes through the full engine (values + delegates).
         av = avatar.cast_vote(bill.analysis, profile)
-        bill.vote = av.to_dict()
-        # The Proxy Chamber: one axis-tagging call, then the whole population votes
-        # deterministically. Operator's position is folded into the tally.
-        pop = population.load_population()
-        tags = chamber.tag_sections(bill.analysis)
-        tallies = chamber.aggregate(bill.analysis, bill.vote, pop, tags)
+        tags = _ensure_tags(bill)
     except RuntimeError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
     except ValueError as e:
@@ -1568,32 +1651,29 @@ def vote_on_bill(bill_id: str) -> JSONResponse:
 
     untagged = chamber.missing_tags(bill.analysis, tags)
     if untagged:
-        # The population would abstain on these and the operator alone would
+        # The population would abstain on these and the Avatars alone would
         # decide them. Record nothing; the bill stays open for voting.
+        bill.section_tags = None
         raise HTTPException(
             status_code=502,
             detail=(
                 "The chamber could not tag section(s) "
                 + ", ".join(untagged)
-                + ". No result was recorded. Try the vote again."
+                + ". No vote was recorded. Try the vote again."
             ),
         )
 
-    bill.result = bills_mod.compute_result(tallies, config.SECTION_PASSAGE_RATIO)
-    bill.result["population_size"] = len(pop) + 1  # + the operator
-    bill.result["section_tags"] = tags
-    bill.state = bills_mod.BillState.PASSED if bill.result["passed"] else bills_mod.BillState.FAILED
+    bill.avatar_votes[citizen] = av.to_dict()
+    if invites.invite_mode_enabled():
+        audit.log_event("avatar_vote_recorded", {
+            "id": bill.id, "title": bill.title, "avatar_votes": len(bill.avatar_votes),
+            "voting_closes_at": bill.voting_closes_at,
+        })
+    else:
+        _close_voting(bill)
     bills_mod.save_bill(bill)
 
-    audit.log_event("bill_voted", {
-        "id": bill.id, "title": bill.title,
-        "population": bill.result["population_size"],
-        "sections_passed": bill.result["sections_passed"],
-        "sections_total": bill.result["sections_total"],
-    })
-    audit.log_event("bill_passed" if bill.result["passed"] else "bill_failed",
-                    {"id": bill.id, "title": bill.title})
-    payload = {"bill": bill.to_dict()}
+    payload = {"bill": _bill_out(bill)}
     llm.absorb_reported_usage(payload)
     return JSONResponse(content=payload)
 

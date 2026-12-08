@@ -122,6 +122,8 @@ Opening the link sets an `HttpOnly` cookie named `avatar_invite`, `SameSite=Stri
 
 With invite mode on, the compass, values, delegates, and the audit log of those actions are stored per invite under the invite data directory (`profiles/` and `audits/`). They are not written to the shared `data/profile.json`. With invite mode off, the prototype still uses that one local profile. Bill drafts stay in the shared bill store either way, so every invited tester sees the same bills. Endorsements and bill sponsorship are recorded under each tester's own invite id, so two testers endorsing a bill count as two, and a tester can only revoke their own endorsement.
 
+Voting on a shared bill works the same way. While a bill is open for voting, each invited tester's Avatar can cast one vote. The bill closes when `VOTING_WINDOW_SECONDS` have passed since voting opened, and then every Avatar vote plus the synthetic population is tallied per section. A tester sees their own Avatar's vote and how many Avatars have voted, never another tester's vote or reasoning. Axis tags are computed once when the bill is frozen, so closing the vote needs no model call. Only the operator can regenerate the synthetic population; in invite mode it is fixed, so every tester votes against the same chamber. With invite mode off, the single operator's vote closes the bill at once, as before.
+
 Each audit log is hash-chained: every entry stores the hash of the one before it. Editing, deleting, inserting, or reordering a past entry breaks the chain, and `GET /api/audit/verify` (shown at the top of the History page) reports the first line that no longer checks out. This makes tampering evident, not impossible: someone who can write the file can rebuild the whole chain. Writing down the `head` hash elsewhere from time to time catches that, because a rebuilt chain ends in a different head. Entries written before chaining existed are counted as legacy and cannot be checked.
 
 ```bash
@@ -238,6 +240,7 @@ Optional. Defaults live in `backend/config.py` and `backend/profile.py`. Copy `.
 | `CROSS_BILL_CONFLICT_CHECK` | `1` | `0` skips conflict checks on freeze |
 | `POPULATION_SIZE` | `200` | Synthetic chamber size |
 | `BILL_COOLING_OFF_SECONDS` | `604800` (7 days) | Wait between draft freeze and voting |
+| `VOTING_WINDOW_SECONDS` | `604800` (7 days) | Invite mode: how long a bill stays open for every tester's Avatar to vote, counted from when voting opens. Local mode closes on the operator's vote instead |
 | `EMERGENCY_COOLING_OFF_SECONDS` | `3600` | Cooling-off for an emergency bill |
 | `DELEGATE_COOLING_OFF_SECONDS` | `604800` (7 days) | Wait before a new delegate is followed. Revocation is immediate |
 | `ENDORSE_THRESHOLD_ORDINARY` | `25` | Demo-scaled. The white paper sketches about 50,000 for a US-sized population |
