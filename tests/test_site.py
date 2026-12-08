@@ -15,7 +15,7 @@ from urllib.parse import unquote, urldefrag
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "docs" / "site"
 INDEX = SITE / "index.html"
-GITHUB = "https://github.com/spiry2s/avatar-democracy"
+GITHUB = "https://github.com/spiry2s/avatar-democracy-next"
 PAGE_LOAD = {"link", "script", "img", "source", "iframe", "video", "audio", "object", "embed"}
 
 KEPT = (
@@ -109,9 +109,9 @@ def test_no_signup_form_or_script():
 
 def test_required_links_and_kept_caveats():
     text = INDEX.read_text(encoding="utf-8")
-    assert 'href="https://github.com/spiry2s/avatar-democracy"' in text
-    assert "https://github.com/spiry2s/avatar-democracy/blob/main/ai_avatar_democracy_v1.1.md" in text
-    assert "https://github.com/spiry2s/avatar-democracy/issues" in text
+    assert f'href="{GITHUB}"' in text
+    assert f"{GITHUB}/blob/main/ai_avatar_democracy_v1.3.md" in text
+    assert f"{GITHUB}/issues" in text
     assert "python main.py" in text
     assert "help citizens read the bills that affect them. The Avatar demo explores taking part" in text
     assert "The white paper is a working document, open to critique." in text

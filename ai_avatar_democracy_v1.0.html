@@ -547,8 +547,29 @@
     margin-right: 8px;
   }
 
+  /* Full-paper call to action */
+  .full-cta {
+    display: block;
+    max-width: 520px;
+    margin: 36px auto 0;
+    padding: 22px 28px;
+    background: var(--accent-purple);
+    color: #fff;
+    text-decoration: none;
+    border-radius: 16px;
+    box-shadow: 0 6px 20px rgba(83, 74, 183, 0.28);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .full-cta:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(83, 74, 183, 0.36); }
+  .full-cta:focus-visible { outline: 3px solid var(--accent-purple-bg); outline-offset: 3px; }
+  .full-cta-title { display: block; font-size: 21px; font-weight: 600; line-height: 1.3; }
+  .full-cta-sub { display: block; font-size: 14px; opacity: 0.85; margin-top: 6px; line-height: 1.45; }
+  .invitation .full-cta { margin-top: 28px; }
+
   /* Responsive */
   @media (max-width: 640px) {
+    .full-cta { padding: 20px 22px; }
+    .full-cta-title { font-size: 19px; }
     .container { padding: 32px 20px 60px; }
     .hero h1 { font-size: 32px; }
     .hero-tagline { font-size: 17px; }
@@ -583,6 +604,10 @@
     <span class="hero-meta-dot"></span>
     <span>Working document — open to critique</span>
   </div>
+  <a class="full-cta" href="white_paper_full.html">
+    <span class="full-cta-title">Read the full paper (v1.3) →</span>
+    <span class="full-cta-sub">Red-team reviewed and claims-audited · related research · 55 sources</span>
+  </a>
 </div>
 
 <!-- TABLE OF CONTENTS -->
@@ -1309,6 +1334,10 @@ Foundation Model Capture
 <h2>Invitation for Critique</h2>
 <p>This document was developed through two-person dialogue and has reached the natural limit of that method. Further development requires expertise we don't have: political scientists familiar with constitutional design, ML researchers on capture and alignment, cryptographers on verification systems, legal scholars, practitioners from Estonia, Taiwan, and Switzerland, and critics with substantially different priors than the authors.</p>
 <p style="margin-top: 24px;"><strong>Specific invitations:</strong> identify failure modes not addressed in Part 6. Stress-test the bootstrap path against political reality in your country. Critique the maintainer governance design against historical capture patterns. Evaluate whether the honest limitations fundamentally undermine the case for the system.</p>
+<a class="full-cta" href="white_paper_full.html">
+  <span class="full-cta-title">Read the full paper (v1.3) →</span>
+  <span class="full-cta-sub">The complete version, with the evidence and every reference</span>
+</a>
 <div class="version-badge">v1.0 · Working document</div>
 </div>
 
