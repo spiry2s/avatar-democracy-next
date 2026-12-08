@@ -1608,11 +1608,26 @@ class RegeneratePopulationRequest(BaseModel):
 @app.get("/api/population")
 def get_population() -> JSONResponse:
     """Synthetic population: size, archetypes, per-axis means, and compasses."""
-    return JSONResponse(content=population.distribution())
+    body = population.distribution()
+    body["regenerate_allowed"] = not invites.invite_mode_enabled()
+    return JSONResponse(content=body)
 
 
 @app.post("/api/population/regenerate")
 def regenerate_population(req: RegeneratePopulationRequest) -> JSONResponse:
+    """Replace the synthetic population. Operator only (issue #21).
+
+    In invite mode every tester's chamber votes against this one population,
+    so a tester must not be able to swap it out from under the others.
+    """
+    if invites.invite_mode_enabled():
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "In invite mode the synthetic population is fixed, so every tester "
+                "votes against the same chamber. Only the operator can regenerate it."
+            ),
+        )
     citizens = population.generate_population(req.size)
     audit.log_event("population_generated", {"size": len(citizens)})
     return JSONResponse(content=population.distribution(citizens))

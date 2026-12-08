@@ -30,6 +30,12 @@ async function init() {
   dist = p;
   operatorCompass = prof.profile ? prof.profile.compass : null;
   document.getElementById('pop-size').value = dist.size;
+  if (dist.regenerate_allowed === false) {
+    document.getElementById('regen-btn').disabled = true;
+    document.getElementById('pop-size').disabled = true;
+    document.getElementById('regen-status').textContent =
+      'Fixed for this demo: every tester votes against the same population.';
+  }
   fillAxisPickers();
   renderAll();
 }
