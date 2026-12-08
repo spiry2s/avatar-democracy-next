@@ -510,7 +510,11 @@ function reasonLabel(reason) {
   if (reason === 'section_unmatched') return 'Section id does not match a heading in the bill.';
   if (reason === 'section_ambiguous') return 'Section id matches more than one heading, or names the whole bill.';
   if (reason === 'quote_outside_analyzed_text') return 'Quote appears only in text that was not sent for analysis.';
+  if (reason === 'outside_analyzed_part') return 'Quote is in the bill, but only in the part that was not analyzed, so it is not counted as checked.';
   if (reason === 'exact' || reason === 'exact_offset') return 'Matches the cited text.';
+  if (reason === 'ellipsis') return 'Matches the cited text across an ellipsis.';
+  if (reason === 'truncation_prefix') return 'Found in the analyzed excerpt; it continues where the excerpt was cut.';
+  if (reason === 'name_not_in_bill') return 'A name in this text does not appear in the bill.';
   return reason || '';
 }
 

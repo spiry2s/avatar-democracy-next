@@ -1342,3 +1342,15 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except BrokenPipeError:
         raise SystemExit(1) from None
+
+
+def effective_max_bill_chars() -> int:
+    """Bill character cap for this request.
+
+    The global `AVATAR_MAX_BILL_CHARS` (see `config.max_bill_chars`). Kept as a
+    function so the analysis code can ask per request; a per-invite cap can be
+    added here later without touching its callers.
+    """
+    from backend import config  # local: keeps invites importable on its own
+
+    return config.max_bill_chars()

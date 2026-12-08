@@ -733,7 +733,7 @@ def test_quote_only_in_the_truncated_tail_is_not_grounded(monkeypatch):
     tail = summarizer.analyze_bill(bill, provider=FakeProvider([json.dumps(_payload(tail_quote))]))
     assert tail.truncation["blocking"] is True
     assert tail.sections[0]["grounded"] is False
-    assert tail.sections[0]["grounding_reason"] == "quote_outside_analyzed_text"
+    assert tail.sections[0]["grounding_reason"] == "outside_analyzed_part"
     assert tail_quote in bill
 
     kept = summarizer.analyze_bill(bill, provider=FakeProvider([json.dumps(_payload(prefix_quote))]))
@@ -1054,7 +1054,7 @@ def test_folded_match_respects_section_and_truncated_tail(monkeypatch):
     tail = summarizer.analyze_bill(tail_bill, provider=FakeProvider([json.dumps(_payload(nfc))]))
     assert tail.truncation["blocking"] is True
     assert tail.sections[0]["grounded"] is False
-    assert tail.sections[0]["grounding_reason"] == "quote_outside_analyzed_text"
+    assert tail.sections[0]["grounding_reason"] == "outside_analyzed_part"
 
 
 # Versions this suite has been checked against. Anything newer still has to
