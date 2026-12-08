@@ -1,13 +1,16 @@
 """Offline replay of the 2026-11-11 live analyses.
 
 The model output is the stored API JSON. The bill text is the server extract
-from that deploy, which the PDF extractor still reproduces. No network and no
-model call.
+from that deploy, kept as a snapshot: its stray spaces (``niewielki , pozytywny``)
+are what the grounding tests below exercise. The PDF extractor still reproduces
+the same text; newer pypdf releases only drop some stray spaces, so the
+extract-match check ignores whitespace. No network and no model call.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from backend import extractors, grounding
@@ -83,9 +86,15 @@ def _replay(source: str, analysis: dict) -> dict:
 
 
 def _pdf_matches_replay(pdf_name: str, replay_name: str) -> None:
+    """Same text as the snapshot, ignoring whitespace only.
+
+    pypdf 7 removes stray spaces inside words that pypdf 6 kept ("T oppe"),
+    so an exact match would pin the extractor to one pypdf release. Every
+    other character must still match, in order.
+    """
     source = extractors.extract_text((CP1 / pdf_name).read_bytes(), "pdf")
     replay = (RETEST / replay_name).read_text(encoding="utf-8")
-    assert source == replay
+    assert re.sub(r"\s+", "", source) == re.sub(r"\s+", "", replay)
 
 
 def test_retest_extracts_match_the_pdfs():
